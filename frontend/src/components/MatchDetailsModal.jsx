@@ -17,14 +17,16 @@
  *
  * Rows are clickable in two different ways:
  *   - source 'submissions' -> opens that submission's panel in-app (onOpenSubmission)
- *   - source 'inventory'   -> opens the listing in the Direct Inventory portal
- *                             in a new tab; `id` is the external oh_id.
+ *   - source 'inventory'   -> opens the Direct Inventory lead read-only in a
+ *                             stacked DirectLeadModal (below); `id` is its oh_id.
  * 'properties' rows stay inert — there's no per-record page to send anyone to.
  */
 
-import { formatBhk } from '../format';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { formatBhk, formatDateOnly, formatDateTime, formatPrice } from '../format';
 import { useModalClose } from '../hooks/useModalClose';
-import { IconClose, IconExternal } from './icons.jsx';
+import { IconChevron, IconClose } from './icons.jsx';
 
 const SOURCE_LABELS = {
   inventory: 'External inventory',
@@ -33,17 +35,6 @@ const SOURCE_LABELS = {
 };
 
 const SOURCE_ORDER = ['inventory', 'submissions', 'properties'];
-
-// Sibling app that owns the external inventory records. Hardcoded rather than
-// an env var: it's a fixed public URL, and adding VITE_* config would mean a
-// Vercel setting to keep in sync for no gain.
-const DIRECT_INVENTORY_URL = 'https://direct-inventory-portal.vercel.app';
-
-// The oh_id lands in a path segment, so encode it — ids come from an external
-// system and we don't control their character set.
-const inventoryHref = (it) => (
-  it.source === 'inventory' && it.id ? `${DIRECT_INVENTORY_URL}/${encodeURIComponent(it.id)}` : null
-);
 
 function unitLabel(it) {
   // "Tower 13 · Unit 502" / "Unit 502" / "—" when neither is present.
@@ -55,6 +46,7 @@ function unitLabel(it) {
 
 export default function MatchDetailsModal({ open, onClose, title = 'Matched with', items, onOpenSubmission }) {
   const { closing, close } = useModalClose(onClose, { enabled: open });
+  const [lead, setLead] = useState(null); // oh_id shown in DirectLeadModal
   if (!open) return null;
 
   const list = Array.isArray(items) ? items : [];
@@ -63,6 +55,7 @@ export default function MatchDetailsModal({ open, onClose, title = 'Matched with
     .filter((g) => g.rows.length > 0);
 
   return (
+    <>
     <div className={`modal-backdrop${closing ? ' is-closing-scrim' : ''}`} onClick={close}>
       <div className={`modal${closing ? ' is-closing-panel' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head-row">
@@ -82,25 +75,26 @@ export default function MatchDetailsModal({ open, onClose, title = 'Matched with
                 {SOURCE_LABELS[src] || src} ({rows.length})
               </div>
               {rows.map((it, idx) => {
-                const href = inventoryHref(it);
+                const direct = it.source === 'inventory' && !!it.id;
                 const internal = it.source === 'submissions' && it.ref_id != null && typeof onOpenSubmission === 'function';
-                const clickable = !!href || internal;
-                // External links get the brand accent so they read as "leaves
-                // the app", distinct from the purple in-app submission rows.
-                const accent = href ? 'var(--brand)' : 'var(--purple)';
-                const tint = href ? 'var(--brand-softer)' : 'rgba(139, 92, 246, 0.08)';
-                // A real anchor for the external case — that's what makes
-                // ctrl/middle-click, "copy link address" and keyboard focus
-                // work. window.open() would give up all three.
-                const Row = href ? 'a' : 'div';
+                const clickable = direct || internal;
+                // Direct leads get the brand accent, distinct from the purple
+                // CP-submission rows.
+                const accent = direct ? 'var(--brand)' : 'var(--purple)';
+                const tint = direct ? 'var(--brand-softer)' : 'rgba(139, 92, 246, 0.08)';
+                // A <button> for clickable rows so they're keyboard-focusable.
+                const Row = clickable ? 'button' : 'div';
                 return (
                   <Row
                     key={`${src}-${it.id || idx}`}
-                    {...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    onClick={internal ? () => { close(); onOpenSubmission(it.ref_id); } : undefined}
-                    title={href ? `Open ${it.id} in the Direct Inventory portal` : internal ? 'Open this listing' : undefined}
+                    {...(clickable ? { type: 'button' } : {})}
+                    onClick={direct ? () => setLead(it.id) : internal ? () => { close(); onOpenSubmission(it.ref_id); } : undefined}
+                    title={direct ? `View Direct Inventory lead ${it.id}` : internal ? 'Open this listing' : undefined}
                     style={{
                       display: 'block',
+                      width: '100%',
+                      textAlign: 'left',
+                      font: 'inherit',
                       textDecoration: 'none',
                       color: 'inherit',
                       border: `1px solid ${clickable ? accent : 'var(--border)'}`,
@@ -114,7 +108,7 @@ export default function MatchDetailsModal({ open, onClose, title = 'Matched with
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                       <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>
                         {it.society || '—'}
-                        {clickable && <IconExternal size={12} style={{ color: accent, marginLeft: 5, verticalAlign: '-1px' }} />}
+                        {clickable && <IconChevron size={12} style={{ color: accent, marginLeft: 5, verticalAlign: '-1px' }} />}
                       </div>
                       {it.match && (
                         <span
@@ -149,6 +143,75 @@ export default function MatchDetailsModal({ open, onClose, title = 'Matched with
               })}
             </div>
           ))
+        )}
+      </div>
+    </div>
+    {/* A sibling, not a child: the backdrop's backdrop-filter would otherwise
+        become the containing block of this one's position:fixed. */}
+    {lead && <DirectLeadModal ohId={lead} onClose={() => setLead(null)} />}
+    </>
+  );
+}
+
+// Direct stage / reason slugs -> words ('token_to_ama' -> 'Token to AMA').
+const words = (s) => s && (s[0].toUpperCase() + s.slice(1)).replace(/_/g, ' ').replace(/\bama\b/, 'AMA');
+const LEAD_SOURCE = { scraper: 'Scraper', manual: 'Manual', ai_call: 'AI call' };
+
+/**
+ * One Direct Inventory lead, read-only, stacked over the match list — the
+ * Direct data is shown here rather than linking out to the Direct portal.
+ * GET /api/admin/direct-inventory/<oh_id> (served only for leads a listing in
+ * the viewer's scope matched). No seller contact.
+ */
+function DirectLeadModal({ ohId, onClose }) {
+  const { closing, close } = useModalClose(onClose);
+  const [l, setL] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.adminGetDirectLead(ohId)
+      .then((r) => { if (alive) setL(r); })
+      .catch((e) => { if (alive) setError(e.data?.error || e.message); });
+    return () => { alive = false; };
+  }, [ohId]);
+
+  const rows = l && [
+    ['Unit', [l.tower && `Tower ${l.tower}`, l.unit_no && `Unit ${l.unit_no}`, l.floor && `Floor ${l.floor}`].filter(Boolean).join(' · ')],
+    ['Config', [l.bedrooms != null && formatBhk(l.bedrooms), l.area_sqft != null && `${Number(l.area_sqft)} sqft`].filter(Boolean).join(' · ')],
+    ['Price', l.price && formatPrice(l.price)],
+    ['Stage', [words(l.stage), words(l.stage_reason)].filter(Boolean).join(' — ')],
+    ['Source', [LEAD_SOURCE[l.lead_source], l.source?.trim()].filter(Boolean).join(' · ')],
+    ['RM', l.rm_name],
+    ['Manager', l.manager_name],
+    ['Follow-up', l.follow_up_at && formatDateOnly(l.follow_up_at)],
+    ['Visit', l.visit_at && formatDateTime(l.visit_at)],
+    ['Added', l.created_at && formatDateOnly(l.created_at)],
+    ['Archived', l.consider_deleted && 'Yes'],
+  ].filter(([, v]) => v);
+
+  return (
+    <div className={`modal-backdrop${closing ? ' is-closing-scrim' : ''}`} onClick={close}>
+      <div className={`modal${closing ? ' is-closing-panel' : ''}`} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head-row">
+          <h3 style={{ marginBottom: 0 }}>Direct Inventory lead</h3>
+          <span className="muted" style={{ fontSize: 12, fontFamily: 'monospace' }}>{ohId}</span>
+          <button type="button" className="modal-close" onClick={close} aria-label="Close"><IconClose size={15} /></button>
+        </div>
+        <div className="muted" style={{ fontSize: 14, marginTop: 4, marginBottom: 14 }}>
+          {[l?.society, l?.locality, l?.city].filter(Boolean).join(' · ') || '—'}
+        </div>
+        {error && <div className="muted" style={{ color: 'var(--red-fg)' }}>{error}</div>}
+        {!error && !l && <div className="muted">Loading lead…</div>}
+        {rows && (
+          <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '7px 16px', margin: 0, fontSize: 13.5 }}>
+            {rows.map(([k, v]) => (
+              <div key={k} style={{ display: 'contents' }}>
+                <dt className="muted">{k}</dt>
+                <dd style={{ margin: 0, fontWeight: 500 }}>{v}</dd>
+              </div>
+            ))}
+          </dl>
         )}
       </div>
     </div>

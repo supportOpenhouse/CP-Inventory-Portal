@@ -1355,6 +1355,56 @@ def get_submission(sid: int):
     return jsonify({"submission": submission, "events": events}), 200
 
 
+@bp.get("/direct-inventory/<oh_id>")
+@require_staff
+def get_direct_inventory_lead(oh_id: str):
+    """One Direct Inventory lead, read-only, for the detail modal over
+    MatchDetailsModal (replaces the link out to the Direct portal). Read straight
+    from the Inventory DB (= the Direct portal's app DB).
+
+    Only served when a submission IN THIS USER'S SCOPE matched it (an 'inventory'
+    row in match_details), so it can't be used to browse Direct's whole table.
+    Seller contact, listing link and notes deliberately not selected.
+    """
+    conn = get_app_conn()
+    try:
+        with conn.cursor() as cur:
+            scope_sql, scope_params = _scoped_city_filter(cur)
+            cur.execute(
+                f"SELECT 1 FROM submissions s WHERE s.match_details @> %s::jsonb {scope_sql} LIMIT 1",
+                [json.dumps([{"source": "inventory", "id": oh_id}]), *scope_params],
+            )
+            matched = cur.fetchone()
+    finally:
+        put_app_conn(conn)
+    if not matched:
+        return jsonify({"error": "Not a match of any listing in your scope"}), 404
+    if not inventory_configured():
+        return jsonify({"error": "Inventory DB not configured"}), 503
+
+    conn = get_inv_conn()
+    try:
+        with conn.cursor() as cur:
+            # Single RM per lead (assigned_rm_ids is capped to 1 on the Direct side).
+            cur.execute("""
+                SELECT i.oh_id, i.city, i.locality, i.society, i.tower, i.unit_no, i.floor,
+                       i.bedrooms, i.area_sqft, i.price, i.stage, i.stage_reason,
+                       i.lead_source, i.source, i.follow_up_at, i.visit_at,
+                       i.created_at, i.updated_at, i.consider_deleted,
+                       rm.name AS rm_name, mgr.name AS manager_name
+                FROM inventory i
+                LEFT JOIN users rm ON rm.id = i.assigned_rm_ids[1]
+                LEFT JOIN users mgr ON mgr.id = i.assigned_mgr_id
+                WHERE i.oh_id = %s
+            """, (oh_id,))
+            lead = cur.fetchone()
+    finally:
+        put_inv_conn(conn)
+    if not lead:
+        return jsonify({"error": "Lead no longer exists in Direct Inventory"}), 404
+    return jsonify(lead), 200
+
+
 @bp.post("/submissions/<int:sid>/status")
 @require_staff
 @require_acting_staff

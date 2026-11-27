@@ -242,6 +242,8 @@ export const api = {
   adminSubmissionsByDate: (days = 30) =>
     request(`/admin/submissions/by-date${buildQuery({ days })}`),
   adminGetSubmission: (id) => request(`/admin/submissions/${id}`),
+  // A matched Direct Inventory lead, read-only (MatchDetailsModal's detail view).
+  adminGetDirectLead: (ohId) => request(`/admin/direct-inventory/${encodeURIComponent(ohId)}`),
   // Admin/manager: listings no active RM can work (disabled RM, or none),
   // grouped by owner — { total, live, owners: [{ rm_id, rm_name, n, live }] }.
   adminInvalidRmSummary: () => request('/admin/submissions/invalid-rm'),
