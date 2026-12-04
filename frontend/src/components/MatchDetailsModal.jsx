@@ -155,7 +155,7 @@ export default function MatchDetailsModal({ open, onClose, title = 'Matched with
 
 // Direct stage / reason slugs -> words ('token_to_ama' -> 'Token to AMA').
 const words = (s) => s && (s[0].toUpperCase() + s.slice(1)).replace(/_/g, ' ').replace(/\bama\b/, 'AMA');
-const LEAD_SOURCE = { scraper: 'Scraper', manual: 'Manual', ai_call: 'AI call' };
+const LEAD_SOURCE = { scraper: 'Scraper', manual: 'Manual', ai_call: 'AI call', meta: 'Meta' };
 
 /**
  * One Direct Inventory lead, read-only, stacked over the match list — the

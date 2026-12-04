@@ -43,8 +43,13 @@ const FILTER_BOXES = [
 // sits in Unapproved until a human confirms it. Telling the CP "OH already has
 // this" about a listing nobody has confirmed yet would be a lie, and would send
 // them to their RM over a submission that may well be approved.
+//
+// AND the lead must still BE Rejected: perfect_match_at_submit is a frozen
+// submit-time fact, but staff can revive the lead and the cp_status sync can
+// carry it to Closure (OHLNC3835). Without the status check the CP kept
+// seeing "OH already has this" on a closed deal.
 function isDupRejected(s) {
-  return s.perfect_match_at_submit === true && !isFuzzyMatch(s);
+  return s.status === 'Rejected' && s.perfect_match_at_submit === true && !isFuzzyMatch(s);
 }
 
 function badgeClass(s) {
