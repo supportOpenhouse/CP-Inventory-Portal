@@ -43,6 +43,10 @@ export function formatPrice(val) {
  *  real decimals ("3.5" -> "3.5"). With suffix (default) -> "2 BHK"; without
  *  -> "2". Returns '—' when empty/non-numeric. Tolerates leftover "2 BHK"
  *  strings via parseFloat. */
+// The only BHK configurations a unit can be given — one list for every BHK
+// dropdown (CP/staff Add Unit, staff Unit details edit) so they can't drift.
+export const BHK_OPTIONS = ['2', '2.5', '3', '3.5', '4'];
+
 export function formatBhk(val, suffix = true) {
   const n = parseFloat(val);
   if (Number.isNaN(n)) return '—';

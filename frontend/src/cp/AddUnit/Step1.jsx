@@ -3,14 +3,13 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { formatPrice } from '../../format';
+import { formatPrice, BHK_OPTIONS } from '../../format';
 import DuplicateCard from './DuplicateCard';
 import ForceCreateWarning from './ForceCreateWarning';
 import NoUnitDetailsWarning from './NoUnitDetailsWarning';
 import { IconVisit, IconCaretDown } from '../../components/icons.jsx';
 
 // Values are numeric (the DB `bhk` column is numeric); the label adds "BHK".
-const BHK_OPTIONS = ['2', '2.5', '3', '3.5', '4'];
 const CITY_OPTIONS = ['Gurgaon', 'Noida', 'Ghaziabad'];
 
 // Floor dropdown order: Top, Ground, 1..50. Stored as VARCHAR — legacy values

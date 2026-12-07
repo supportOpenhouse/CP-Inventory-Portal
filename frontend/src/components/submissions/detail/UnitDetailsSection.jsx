@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import { api } from '../../../api';
 import { getUser } from '../../../auth';
-import { formatBhk } from '../../../format';
+import { formatBhk, BHK_OPTIONS } from '../../../format';
 import { IconEdit, IconCheck } from '../../icons.jsx';
 
 const EDITABLE_FIELDS = [
@@ -22,7 +22,7 @@ const EDITABLE_FIELDS = [
   { key: 'unit_no',              label: 'Unit No',          type: 'text'   },
   { key: 'floor',                label: 'Floor',            type: 'text'   },
   { key: 'sqft',                 label: 'Area (sqft)',      type: 'number' },
-  { key: 'bhk',                  label: 'BHK',              type: 'number' },
+  { key: 'bhk',                  label: 'BHK',              type: 'bhk'    },
   { key: 'occupancy_status',     label: 'Occupancy',        type: 'text'   },
   { key: 'asking_price',         label: 'Asking price (₹)', type: 'number' },
   { key: 'seller_name',          label: 'Seller name',      type: 'text'   },
@@ -30,6 +30,12 @@ const EDITABLE_FIELDS = [
   { key: 'drive_links',          label: 'Google Drive URLs (one per line)', type: 'textarea' },
   { key: 'additional_comments',  label: 'Additional comments', type: 'textarea' },
 ];
+
+// "2.0" / "2 BHK" / 2.5 -> "2" / "2" / "2.5"; blank or non-numeric -> ''.
+function bhkValue(v) {
+  const n = parseFloat(v);
+  return Number.isNaN(n) ? '' : String(n);
+}
 
 function Field({ label, value, optional = false }) {
   return (
@@ -56,6 +62,10 @@ export default function UnitDetailsSection({ submission, onChanged }) {
   const startEdit = () => {
     const form = {};
     EDITABLE_FIELDS.forEach(({ key }) => { form[key] = s[key] ?? ''; });
+    // Stored bhk is messy ("2.0", "2 BHK", 3) — normalise to the dropdown's
+    // value shape so the current config is preselected and an untouched
+    // field doesn't register as a change.
+    form.bhk = bhkValue(s.bhk);
     setEditForm(form);
     setEditMode(true);
   };
@@ -71,7 +81,8 @@ export default function UnitDetailsSection({ submission, onChanged }) {
     const payload = {};
     EDITABLE_FIELDS.forEach(({ key, type }) => {
       const oldVal = s[key];
-      const normalizedOld = oldVal === null || oldVal === undefined ? '' : String(oldVal);
+      const normalizedOld = key === 'bhk' ? bhkValue(oldVal)
+        : oldVal === null || oldVal === undefined ? '' : String(oldVal);
       const newVal = editForm[key];
       const normalizedNew = newVal === null || newVal === undefined ? '' : String(newVal);
       if (normalizedOld !== normalizedNew) {
@@ -115,6 +126,19 @@ export default function UnitDetailsSection({ submission, onChanged }) {
                 {type === 'textarea' ? (
                   <textarea rows={3} value={editForm[key] ?? ''}
                     onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })} />
+                ) : type === 'bhk' ? (
+                  // Dropdown, not a number box: the old number input ran through
+                  // parseInt on save, silently turning 2.5 BHK into 2.
+                  <select value={editForm[key] ?? ''}
+                    onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })}>
+                    <option value="">Select</option>
+                    {/* Keep a legacy off-list value (1, 5…) selectable so opening
+                        the editor never rewrites it behind the user's back. */}
+                    {editForm[key] && !BHK_OPTIONS.includes(editForm[key]) && (
+                      <option value={editForm[key]}>{editForm[key]} BHK</option>
+                    )}
+                    {BHK_OPTIONS.map((b) => <option key={b} value={b}>{b} BHK</option>)}
+                  </select>
                 ) : (
                   <input type={type} value={editForm[key] ?? ''}
                     onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })} />
