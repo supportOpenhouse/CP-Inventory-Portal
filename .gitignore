@@ -54,9 +54,17 @@ frontend/src/CardPreview.jsx
 frontend/src/CpCardPreview.jsx
 
 
-.claude/
+**/.claude/*
+# ...except the coordination hub's slash commands, which are shared
+!/.claude/commands/
+/.claude/commands/*
+!/.claude/commands/hub-*.md
 graphify-out/
 # Obsidian vault — fully local, never pushed
 notes/
 graphify-out/
 /docs
+
+# hub integration (local only)
+/.hub
+.claude/settings.local.json
