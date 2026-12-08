@@ -278,12 +278,19 @@ def _no_match():
 # Statuses that still occupy a unit in inventory. The 2 reject statuses
 # (Price Rejected, Rejected) and Unapproved free it up. Visit Completed
 # means a CP has gotten this far through the pipeline — the unit is committed.
-_ACTIVE_SUBMISSION_STATUSES = ("Submitted", "Offer", "Closure", "Visit Scheduled", "Visit Completed")
+# 'Visit Requested' was missing until 2026-12-08: a lead a CP had asked a visit
+# for was invisible to every tier, so an identical unit sailed into Submitted
+# (OHLGHC2408 in Visit Requested -> OHLGHC2572 accepted, rejected by hand).
+# Every VALID_STAGES entry except 'Unapproved' must be in one of these two
+# tuples, or leads in that stage silently stop blocking duplicates.
+_ACTIVE_SUBMISSION_STATUSES = ("Submitted", "Visit Requested", "Offer", "Closure", "Visit Scheduled", "Visit Completed")
 
 # Reject statuses whose unit was historically "freed up" and ignored entirely.
 # Now used to still surface a perfect (exact) match against a rejected lead —
 # the re-submission keeps the badge but routes to Unapproved (see check_duplicate).
-_REJECTED_SUBMISSION_STATUSES = ("Rejected", "Price Rejected")
+# 'Visit Cancelled' is dead-but-seen like a rejection: a re-submission of that
+# unit goes to Unapproved with the badge rather than straight into Submitted.
+_REJECTED_SUBMISSION_STATUSES = ("Rejected", "Price Rejected", "Visit Cancelled")
 
 
 def _check_submissions(society, city, bhk_n, floor_n, tower, unit_no,

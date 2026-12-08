@@ -84,3 +84,14 @@ def test_row_match_reads_properties_column_names():
     assert _fuzzy_row_match(prop, "properties", "Tullip", "506", 1650)
     # Wrong source => wrong column names => no tower value => no match.
     assert not _fuzzy_row_match(prop, "submissions", "Tullip", "506", 1650)
+
+
+def test_every_stage_is_seen_by_the_dup_check():
+    # A stage in neither tuple makes its leads invisible to the dup-check
+    # (the 'Visit Requested' hole: OHLGHC2408 -> OHLGHC2572). Unapproved is
+    # the one deliberate exclusion (pending review).
+    from duplicate_check import _ACTIVE_SUBMISSION_STATUSES, _REJECTED_SUBMISSION_STATUSES
+    from routes.admin import VALID_STAGES
+    seen = set(_ACTIVE_SUBMISSION_STATUSES) | set(_REJECTED_SUBMISSION_STATUSES)
+    assert set(VALID_STAGES) - seen == {"Unapproved"}
+    assert not set(_ACTIVE_SUBMISSION_STATUSES) & set(_REJECTED_SUBMISSION_STATUSES)
