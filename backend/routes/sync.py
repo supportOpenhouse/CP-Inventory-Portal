@@ -12,6 +12,7 @@ Auth: shared secret via `X-Sync-Token` header (env var SYNC_SECRET_TOKEN).
 """
 
 import hmac
+import json
 import logging
 import re
 
@@ -456,9 +457,11 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 @bp.post("/channel-partners/update")
 def update_channel_partners():
-    """Update name / email / city of EXISTING CPs from the Google Sheet.
+    """Update name / email / city / company / micro-markets of EXISTING CPs
+    from the Google Sheet.
 
-    Request:  {"rows": [{phone_number, name?, email?, city?}, ...],
+    Request:  {"rows": [{phone_number, name?, email?, city?, company_name?,
+                         micro_markets?}, ...],
                "dry_run": bool}            # optional, default false
     Response:
       { "ok": true, "dry_run": bool, "total": N,
@@ -480,6 +483,9 @@ def update_channel_partners():
         A row whose city text already matches but whose city_id is NULL gets
         city_id filled in silently (counted in city_id_filled, not "updated").
       - email must look like an address; stored lowercased.
+      - micro_markets is parsed like the insert sync (JSON array or comma
+        list) and REPLACES the stored list when it differs — the sheet cell is
+        the whole list, not an addition. Blank cell = untouched, as above.
       - A phone shared by more than one CP account is ambiguous — skipped and
         reported, never guessed.
       - A row with any invalid value is skipped whole, not half-applied.
@@ -541,6 +547,12 @@ def update_channel_partners():
                         vals["city_id"], vals["city"] = hit
                     else:
                         bad = f"unknown city: {city!r} (expected one of {city_names})"
+                company = _clean(r.get("company_name"))
+                if company:
+                    vals["company"] = company
+                mm = _cp_sync_parse_micro_markets(r.get("micro_markets"))
+                if mm:
+                    vals["micro_markets"] = mm
                 if bad:
                     invalid.append({"row_index": i, "reason": bad})
                     continue
@@ -550,7 +562,7 @@ def update_channel_partners():
             by_phone = {}
             if wanted:
                 cur.execute(r"""
-                    SELECT id, cp_code, name, email, city, city_id,
+                    SELECT id, cp_code, name, email, city, city_id, company, micro_markets,
                            RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '\D', '', 'g'), 10) AS p
                     FROM channel_partners
                     WHERE role = 'cp' AND NOT COALESCE(is_admin, FALSE)
@@ -562,7 +574,7 @@ def update_channel_partners():
             # 3. Diff and apply.
             changes, not_found = [], []
             unchanged = city_id_filled = 0
-            field_counts = {"name": 0, "email": 0, "city": 0}
+            field_counts = {"name": 0, "email": 0, "city": 0, "company": 0, "micro_markets": 0}
             for i, phone, vals in wanted:
                 hits = by_phone.get(phone, [])
                 if not hits:
@@ -584,6 +596,12 @@ def update_channel_partners():
                     diff["email"] = [cp["email"], vals["email"]]
                 if "city" in vals and vals["city"] != cp["city"]:
                     diff["city"] = [cp["city"], vals["city"]]
+                if "company" in vals and vals["company"] != cp["company"]:
+                    diff["company"] = [cp["company"], vals["company"]]
+                # Compared as lists, order included: reordering in the sheet is
+                # a deliberate edit and is written through.
+                if "micro_markets" in vals and vals["micro_markets"] != (cp["micro_markets"] or []):
+                    diff["micro_markets"] = [cp["micro_markets"], vals["micro_markets"]]
                 fill_city_id = "city" in vals and not diff.get("city") and cp["city_id"] != vals["city_id"]
 
                 sets, params = [], []
@@ -593,6 +611,10 @@ def update_channel_partners():
                     sets.append("email = %s"); params.append(vals["email"])
                 if "city" in diff or fill_city_id:
                     sets += ["city = %s", "city_id = %s"]; params += [vals["city"], vals["city_id"]]
+                if "company" in diff:
+                    sets.append("company = %s"); params.append(vals["company"])
+                if "micro_markets" in diff:
+                    sets.append("micro_markets = %s::jsonb"); params.append(json.dumps(vals["micro_markets"]))
                 if not sets:
                     unchanged += 1
                     continue

@@ -3,7 +3,8 @@
  *
  * Companion to "shift to Neon.gs". That script only ADDS new CPs: its endpoint
  * skips any phone already in the DB, so edits to existing CPs in the sheet are
- * never applied. This script applies them — name, email and city only — by
+ * never applied. This script applies them — name, email, city, company and
+ * micro-markets — by
  * POSTing to /api/sync/channel-partners/update. Runs at 12 AM and 12 PM.
  *
  * How the server applies a row (backend/routes/sync.py, update_channel_partners):
@@ -12,12 +13,14 @@
  *   - city must be Noida / Gurgaon / Ghaziabad (any case); anything else is
  *     rejected, not written.
  *   - email must look like an address; stored lowercased.
+ *   - micro_markets (JSON array or comma list) REPLACES the stored list.
  *   - A phone shared by two CP accounts is skipped and reported.
  *   - A row with any invalid value is skipped whole.
  *
  * Expected headers in Sheet1 (case-insensitive, any order, extras ignored):
  *   phone_number   → REQUIRED — the match key
- *   name / email / city → at least one; a missing column is simply not updated
+ *   name / email / city / company_name / micro_markets → at least one; a
+ *     missing column is simply not updated
  *
  * Setup (one-time):
  *   1. Add this as a NEW file in the SAME Apps Script project as
@@ -40,7 +43,7 @@
 const CP_UPD_SHEET_NAME = "Sheet1";
 const CP_UPD_BATCH_SIZE = 500;   // server caps at 1000
 const CP_UPD_KEY_HEADER = "phone_number";
-const CP_UPD_FIELD_HEADERS = ["name", "email", "city"];
+const CP_UPD_FIELD_HEADERS = ["name", "email", "city", "company_name", "micro_markets"];
 
 
 /** Real run — what the triggers call. */
